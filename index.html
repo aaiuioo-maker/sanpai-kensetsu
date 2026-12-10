@@ -105,6 +105,14 @@ body { font-family: 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', sans-serif; bac
 .item-card.done { background: #F1F8E9; border-color: #C5E1A5; }
 .item-card.done .check-btn { background: #2e8b3e; border-color: #2e8b3e; color: #fff; }
 .item-card.done .item-name, .item-card.done .item-sub, .item-card.done .item-amount { opacity: 0.45; text-decoration: line-through; }
+/* 支払いの変更（✎）・追加 */
+.item-edit-btn { flex-shrink: 0; margin-left: 8px; width: 28px; height: 28px; border-radius: 50%; border: 1px solid #DAA520; background: #FFF3C4; color: #7B4800; font-size: 13px; line-height: 1; font-family: inherit; cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 0; }
+.item-edit-btn:active { transform: scale(0.9); }
+.item-form { background: #FFFDE7; border-radius: 8px; padding: 8px 12px; margin-bottom: 4px; border: 1.5px solid #DAA520; }
+.item-form .label { font-size: 12px; color: #B8860B; font-weight: 700; margin-bottom: 2px; }
+.item-form .edit-actions .del { border-color: #e0a0a0; color: #c0392b; margin-right: auto; }
+.add-item-btn { display: block; width: 100%; margin-top: 2px; padding: 8px; background: #fff; border: 1.5px dashed #DAA520; border-radius: 8px; color: #7B4800; font-size: 13px; font-weight: 700; font-family: inherit; cursor: pointer; }
+.add-item-btn:active { transform: scale(0.98); }
 
 /* ===== 献金袋の見本（ボタンと、画面いっぱいの画像。横にスライドして切り替え） ===== */
 .guide-btn { display: block; width: 100%; margin-top: 8px; padding: 11px; background: #FFF3C4; border: 1.5px solid #DAA520; border-radius: 10px; color: #7B4800; font-size: 14px; font-weight: 700; letter-spacing: 1px; font-family: inherit; cursor: pointer; }
@@ -599,6 +607,16 @@ const BASE_ITEMS=[
   {key:'irei_sorei',name:'慰霊祭（祖霊様）',amount:1000,sub:'',                        ireisai:true, green:true},
 ];
 
+/* ===== 支払い一覧（追加・名称の変更をスマホ内に保存。全部の月で同じ一覧） ===== */
+const ITEMS_KEY='sanpai_items';
+function loadItems(){
+  try{ const v=JSON.parse(localStorage.getItem(ITEMS_KEY)); if(Array.isArray(v)) return v; }catch(e){}
+  return BASE_ITEMS.map(x=>({...x}));
+}
+function saveItems(list){ try{ localStorage.setItem(ITEMS_KEY, JSON.stringify(list)); }catch(e){} }
+let items=loadItems();
+let itemEditing=null;   // 変更中の支払いの key。'__new' なら追加中
+
 /* ===== 参拝の変更（スマホ内に保存） ===== */
 const BASE_YEAR=2026;
 const KEY_PREFIX='sanpai_overrides_';
@@ -733,17 +751,37 @@ function render(month, silent){
 
   html+=`<div class="section-title">支払い一覧</div>`;
   const done=getChecks(month);
-  BASE_ITEMS.forEach(item=>{
+  const itemForm=(item)=>{
+    const isNew=!item;
+    item=item||{name:'',amount:'',sub:''};
+    return `<div class="item-form">
+      <div class="label">${isNew?'支払いを追加':'支払いを変更'}</div>
+      <div class="edit-form">
+        <label for="it-name">名称</label><input id="it-name" type="text" value="${escapeHtml(item.name)}" placeholder="例：〇〇献金">
+        <label for="it-amount">金額</label><input id="it-amount" type="number" inputmode="numeric" min="0" step="1" value="${escapeHtml(item.amount)}" placeholder="例：1000">
+        <label for="it-sub">名前など</label><input id="it-sub" type="text" value="${escapeHtml(item.sub||'')}" placeholder="なくてもよい">
+        <div class="edit-actions">
+          ${isNew?'':`<button class="del" data-act="it-del">削除</button>`}
+          <button data-act="it-cancel">やめる</button>
+          <button class="save" data-act="it-save">${isNew?'追加':'保存'}</button>
+        </div>
+      </div>
+    </div>`;
+  };
+  items.forEach(item=>{
+    if(itemEditing===item.key){ html+=itemForm(item); return; }
     const isDone=done.includes(item.key);
     html+=`<div class="item-card ${item.ireisai?'ireisai':''}${item.green?' green':''}${isDone?' done':''}">
       <div class="item-left">
-        <div class="item-name">${item.name}</div>
-        ${item.sub?`<div class="item-sub">${item.sub}</div>`:''}
+        <div class="item-name">${escapeHtml(item.name)}</div>
+        ${item.sub?`<div class="item-sub">${escapeHtml(item.sub)}</div>`:''}
       </div>
-      <div class="item-amount">¥${item.amount.toLocaleString()}</div>
-      <button class="check-btn" data-act="check" data-key="${item.key}" aria-pressed="${isDone}" aria-label="${item.name}を${isDone?'未払いに戻す':'支払い済みにする'}">✓</button>
+      <div class="item-amount">¥${(+item.amount||0).toLocaleString()}</div>
+      <button class="item-edit-btn" data-act="it-edit" data-key="${item.key}" aria-label="${escapeHtml(item.name)}を変更">✎</button>
+      <button class="check-btn" data-act="check" data-key="${item.key}" aria-pressed="${isDone}" aria-label="${escapeHtml(item.name)}を${isDone?'未払いに戻す':'支払い済みにする'}">✓</button>
     </div>`;
   });
+  html+= itemEditing==='__new' ? itemForm(null) : `<button class="add-item-btn" data-act="it-add">＋ 支払いを追加</button>`;
   html+=`<button class="guide-btn" data-act="guide">📖 献金袋の見本を見る</button>`;
 
   if(backupNaming){
@@ -762,7 +800,7 @@ function render(month, silent){
   document.getElementById('mainContent').innerHTML=html;
 
   // 合計は支払い一覧の金額から計算する
-  const total=BASE_ITEMS.reduce((sum,item)=>sum+item.amount,0);
+  const total=items.reduce((sum,item)=>sum+(+item.amount||0),0);
   document.getElementById('totalAmount').textContent='¥'+total.toLocaleString();
 }
 
@@ -772,7 +810,7 @@ document.getElementById('monthSlider').addEventListener('click',function(e){
   document.querySelectorAll('.month-btn').forEach(b=>b.classList.remove('active'));
   btn.classList.add('active');
   currentMonth=parseInt(btn.dataset.month);
-  editingIndex=-1;
+  editingIndex=-1; itemEditing=null;
   playMonthSound(currentMonth);
   render(currentMonth);
   btn.scrollIntoView({behavior:'smooth',block:'nearest',inline:'center'});
@@ -787,6 +825,29 @@ document.getElementById('mainContent').addEventListener('click',function(e){
     const k=b.dataset.key, i=list.indexOf(k);
     if(i<0){ list.push(k); playSanpaiSound(); } else { list.splice(i,1); playMonthSound(currentMonth); }
     setChecks(currentMonth,list); render(currentMonth,true);
+  } else if(act==='it-edit' || act==='it-add'){
+    itemEditing = act==='it-add' ? '__new' : b.dataset.key;
+    render(currentMonth,true);
+    const inp=document.getElementById('it-name'); if(inp){ inp.focus(); inp.closest('.item-form').scrollIntoView({block:'nearest'}); }
+  } else if(act==='it-cancel'){
+    itemEditing=null; render(currentMonth,true);
+  } else if(act==='it-save'){
+    const name=document.getElementById('it-name').value.trim();
+    const amount=Math.max(0, Math.round(+document.getElementById('it-amount').value||0));
+    const sub=document.getElementById('it-sub').value.trim();
+    if(!name){ toast('名称を入れてください'); return; }
+    if(itemEditing==='__new'){
+      items.push({key:'add_'+Date.now(), name, amount, sub, ireisai:false});
+    } else {
+      const it=items.find(x=>x.key===itemEditing);
+      if(it){ it.name=name; it.amount=amount; it.sub=sub; }
+    }
+    saveItems(items); itemEditing=null; playSanpaiSound(); render(currentMonth,true);
+  } else if(act==='it-del'){
+    const it=items.find(x=>x.key===itemEditing);
+    if(!it || !confirm(`「${it.name}」を支払い一覧から削除しますか？`)) return;
+    items=items.filter(x=>x.key!==itemEditing);
+    saveItems(items); itemEditing=null; render(currentMonth,true);
   } else if(act==='edit'){
     editingIndex=+b.dataset.i; render(currentMonth,true);
     const inp=document.getElementById('ev-name'); if(inp) inp.focus();
@@ -960,7 +1021,7 @@ function collectData(){
       }
     }
   }catch(e){}
-  return {app:'sanpai-kensetsu', version:1, savedAt:new Date().toISOString(), years, checks:loadAllChecks()};
+  return {app:'sanpai-kensetsu', version:1, savedAt:new Date().toISOString(), years, checks:loadAllChecks(), items};
 }
 function defaultBackupName(){
   const d=new Date();
@@ -1002,8 +1063,11 @@ document.getElementById('restoreFile').addEventListener('change',function(){
       Object.entries(data.years).forEach(([y,o])=>{ if(/^\d{4}$/.test(y) && o && typeof o==='object') localStorage.setItem(KEY_PREFIX+y, JSON.stringify(o)); });
       // 支払い済みのチェック（古いバックアップには無いので、その時は今のチェックを残す）
       if(data.checks && typeof data.checks==='object') localStorage.setItem(CHECK_KEY, JSON.stringify(data.checks));
+      // 支払い一覧（古いバックアップには無いので、その時は今の一覧を残す）
+      if(Array.isArray(data.items)) localStorage.setItem(ITEMS_KEY, JSON.stringify(data.items));
     }catch(e){ toast('復元できませんでした'); return; }
     overrides=loadOverrides(currentYear); editingIndex=-1;
+    items=loadItems(); itemEditing=null;
     render(currentMonth,true); playSanpaiSound();
     toast('バックアップから復元しました');
   };
