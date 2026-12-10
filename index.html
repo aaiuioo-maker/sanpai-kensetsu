@@ -2417,15 +2417,42 @@ window.CC_EXTRA = [...BLOCKS, ...MOBS, ...MC2, ...MC3, ...MC4, ...MC5];
     for (let k = 0; k < mv.seq.length; k++) { if (t < mv.seq[k][1]) return mv.html[k]; t -= mv.seq[k][1]; }
     return mv.html[0];
   }
+  // 横のカニ歩きだけ：正面を向いたまま左右に歩き、端で少し止まって手をふり、また反対へ歩く
+  //   絵の幅は34マス。体（手を入れて24マス）を 0〜10マスのあいだで動かす
+  const CRAB_MAX = 10, CRAB_TICK = 180, CRAB_IDLE = 6;
+  let cx = 0, cdir = 1, cmode = 'walk', ct = 0, clast = 0;
+  function crabFrame() {
+    const o = COLOR.O, k = COLOR.K, sx = cx;
+    let bob = 0, armL = 4, armR = 4, lift = [], look = 0;
+    if (cmode === 'walk') {
+      const ph = ct % 2;
+      lift = ph ? [1, 3] : [0, 2];      // 足を2本ずつ交互に上げる
+      bob = ph ? 0 : -1;                // 体を小さく弾ませる
+      look = cdir;                      // 歩く向きを見る
+    } else {
+      const ph = ct % 4;                // 止まっているときは手を交互にふる
+      if (ph === 1) armL = 1;
+      if (ph === 3) armR = 1;
+    }
+    let h = rect(sx + 4, bob, 16, 12, o) + rect(sx, bob + armL, 4, 4, o) + rect(sx + 20, bob + armR, 4, 4, o);
+    [4, 8, 14, 18].forEach((x, i) => { h += lift.includes(i) ? rect(sx + x, 12, 2, 2, o) : rect(sx + x, 12, 2, 4, o); });
+    h += rect(sx + 6 + look, bob + 2, 2, 2, k) + rect(sx + 16 + look, bob + 2, 2, 2, k);
+    return h;
+  }
+  function crabStep() {
+    ct++;
+    if (cmode === 'walk') {
+      cx += cdir;
+      if (cx <= 0 || cx >= CRAB_MAX) { cx = Math.max(0, Math.min(CRAB_MAX, cx)); cmode = 'idle'; ct = 0; }
+    } else if (ct >= CRAB_IDLE) {
+      cdir = cx >= CRAB_MAX ? -1 : 1; cmode = 'walk'; ct = 0;
+    }
+  }
   function draw(now) {
-    const base = Math.floor(now / (1000 / 30));
-    const hour = new Date().getHours();
-    const extra = (hour >= 7 || window.CC_AWAKE) && window.CC_EXTRA ? extraFrame(now) : null;   // ときどき入る動き
-    const night = new Date().getHours() < 7 && !window.CC_AWAKE;
+    if (now - clast >= CRAB_TICK) { clast = now; crabStep(); }
+    const html = crabFrame();
     svgs.filter(s => s.isConnected).forEach(s => {
-      if (extra) { if (shown.get(s) !== extra) { s.innerHTML = extra; shown.set(s, extra); } return; }
-      const id = night ? SLEEP0 + Math.floor(now / 480) % 8 : frameAt(base - typeOff + (+s.dataset.skip || 0));
-      if (shown.get(s) !== id) { s.innerHTML = svgOf[id]; shown.set(s, id); }
+      if (shown.get(s) !== html) { s.innerHTML = html; shown.set(s, html); }
     });
     requestAnimationFrame(draw);
   }
