@@ -373,9 +373,9 @@ body { font-family: 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', sans-serif; bac
       <h1>参拝・建設献金</h1>
     </div>
     <div class="year-nav">
-      <button id="yPrev" aria-label="前の年">◀</button>
+      <button id="yPrev" aria-label="前の月">◀</button>
       <span class="year" id="headerYear"></span>
-      <button id="yNext" aria-label="次の年">▶</button>
+      <button id="yNext" aria-label="次の月">▶</button>
     </div>
   </div>
   <div class="month-slider-wrap">
@@ -819,7 +819,7 @@ document.getElementById('monthSlider').addEventListener('click',function(e){
   document.querySelectorAll('.month-btn').forEach(b=>b.classList.remove('active'));
   btn.classList.add('active');
   currentMonth=parseInt(btn.dataset.month);
-  editingIndex=-1; itemEditing=null;
+  editingIndex=-1; itemEditing=null; updateYearLabel();
   playMonthSound(currentMonth);
   render(currentMonth);
   btn.scrollIntoView({behavior:'smooth',block:'nearest',inline:'center'});
@@ -1002,14 +1002,16 @@ function setChecks(month,list){
 /* ===== 年の切り替え ===== */
 function updateYearLabel(){
   document.getElementById('headerYear').textContent=currentYear+'年';
-  document.getElementById('yPrev').disabled=currentYear<=BASE_YEAR;
+  document.getElementById('yPrev').disabled=currentYear<=BASE_YEAR && currentMonth<=1;
 }
+// ◀ ▶ で1か月ずつ前・後ろへ（12月の次は次の年の1月、1月の前は前の年の12月）
 function changeYear(d){
-  const y=currentYear+d;
+  let y=currentYear, m=currentMonth+d;
+  if(m>12){ m=1; y++; } else if(m<1){ m=12; y--; }
   if(y<BASE_YEAR) return;
-  currentYear=y; overrides=loadOverrides(y); editingIndex=-1; itemEditing=null;
-  // 次の年にしたら1月、前の年にしたら12月を出す
-  currentMonth = d>0 ? 1 : 12;
+  if(y!==currentYear){ currentYear=y; overrides=loadOverrides(y); }
+  editingIndex=-1; itemEditing=null;
+  currentMonth=m;
   document.querySelectorAll('.month-btn').forEach(b=>b.classList.toggle('active', +b.dataset.month===currentMonth));
   const ab=document.querySelector('.month-btn.active');
   if(ab) ab.scrollIntoView({behavior:'smooth',block:'nearest',inline:'center'});
