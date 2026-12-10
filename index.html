@@ -622,6 +622,8 @@ function loadItems(){
 function saveItems(list){ try{ localStorage.setItem(ITEMS_KEY, JSON.stringify(list)); }catch(e){} }
 let items=loadItems();
 let itemEditing=null;   // 変更中の支払いの key。'__new' なら追加中
+// 追加した支払いは、追加した年と月（ym）だけに出す。もとからある支払いは全部の月に出る
+function monthItems(){ const ym=currentYear+'-'+currentMonth; return items.filter(it=>!it.ym || it.ym===ym); }
 
 /* ===== 参拝の変更（スマホ内に保存） ===== */
 const BASE_YEAR=2026;
@@ -761,7 +763,7 @@ function render(month, silent){
     const isNew=!item;
     item=item||{name:'',amount:'',sub:''};
     return `<div class="item-form">
-      <div class="label">${isNew?'支払いを追加':'支払いを変更'}</div>
+      <div class="label">${isNew?`${currentMonth}月だけに支払いを追加`:'支払いを変更'}</div>
       <div class="edit-form">
         <label for="it-name">名称</label><input id="it-name" type="text" value="${escapeHtml(item.name)}" placeholder="例：〇〇献金">
         <label for="it-amount">金額</label><input id="it-amount" type="number" inputmode="numeric" min="0" step="1" value="${escapeHtml(item.amount)}" placeholder="例：1000">
@@ -774,7 +776,8 @@ function render(month, silent){
       </div>
     </div>`;
   };
-  items.forEach(item=>{
+  const shownItems=monthItems();
+  shownItems.forEach(item=>{
     if(itemEditing===item.key){ html+=itemForm(item); return; }
     const isDone=done.includes(item.key);
     html+=`<div class="item-card ${item.ireisai?'ireisai':''}${item.green?' green':''}${isDone?' done':''}">
@@ -806,10 +809,10 @@ function render(month, silent){
   document.getElementById('mainContent').innerHTML=html;
 
   // 合計は支払い一覧の金額から計算する
-  const total=items.reduce((sum,item)=>sum+(+item.amount||0),0);
+  const total=shownItems.reduce((sum,item)=>sum+(+item.amount||0),0);
   document.getElementById('totalAmount').textContent='¥'+total.toLocaleString();
   // チェックを入れていない支払いの合計
-  const unpaid=items.filter(item=>!done.includes(item.key)).reduce((sum,item)=>sum+(+item.amount||0),0);
+  const unpaid=shownItems.filter(item=>!done.includes(item.key)).reduce((sum,item)=>sum+(+item.amount||0),0);
   document.getElementById('unpaidAmount').textContent='¥'+unpaid.toLocaleString();
 }
 
@@ -846,7 +849,7 @@ document.getElementById('mainContent').addEventListener('click',function(e){
     const sub=document.getElementById('it-sub').value.trim();
     if(!name){ toast('名称を入れてください'); return; }
     if(itemEditing==='__new'){
-      items.push({key:'add_'+Date.now(), name, amount, sub, ireisai:false});
+      items.push({key:'add_'+Date.now(), name, amount, sub, ireisai:false, ym:currentYear+'-'+currentMonth});
     } else {
       const it=items.find(x=>x.key===itemEditing);
       if(it){ it.name=name; it.amount=amount; it.sub=sub; }
