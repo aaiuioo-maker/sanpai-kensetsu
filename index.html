@@ -134,6 +134,14 @@ body { font-family: 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', sans-serif; bac
 .guide-dots span { width: 9px; height: 9px; border-radius: 50%; background: #E5D9B0; transition: background 0.2s; }
 .guide-dots span.on { background: #B8860B; }
 .guide-hint { text-align: center; font-size: 12px; color: #9B6200; }
+/* 自分で足した画像の追加・削除 */
+.guide-tools { display: flex; gap: 8px; margin: 8px 12px 0; }
+.guide-tools button { flex: 1; padding: 10px 6px; border-radius: 10px; font-size: 14px; font-weight: 700; font-family: inherit; cursor: pointer; background: #FFF3C4; border: 1.5px solid #DAA520; color: #7B4800; }
+.guide-tools button:active { transform: scale(0.98); }
+.guide-tools .guide-del { display: none; background: #fff; border-color: #e0a0a0; color: #c0392b; }
+.guide-tools .guide-del.show { display: block; }
+.guide-slide .added-mark { position: absolute; top: calc(8px + env(safe-area-inset-top)); left: 8px; padding: 3px 9px; border-radius: 12px; background: rgba(184,134,11,0.85); color: #fff; font-size: 11px; font-weight: 700; pointer-events: none; }
+.guide-slide { position: relative; }
 .guide-close { flex-shrink: 0; margin: 8px 12px calc(10px + env(safe-area-inset-bottom)); padding: 14px; border: none; border-radius: 12px; background: #B8860B; color: #ffffff; font-size: 16px; font-weight: 700; letter-spacing: 2px; font-family: inherit; cursor: pointer; }
 .guide-close:active { transform: scale(0.98); }
 
@@ -384,7 +392,7 @@ body { font-family: 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', sans-serif; bac
   <div class="content" id="mainContent"></div>
   <input type="file" id="restoreFile" accept=".json,application/json" style="display:none">
   <div id="toast"></div>
-  <!-- 献金袋の見本（画面いっぱい。横にスライドして2枚を切り替え） -->
+  <!-- 献金袋の見本（画面いっぱい。横にスライドして切り替え。自分で画像を足せる） -->
   <div id="guideView">
     <div class="guide-slider" id="guideSlider">
       <div class="guide-slide"><img src="mihon1.jpg?v=2" alt="献金袋の見本（参拝御礼・会費）"></div>
@@ -392,6 +400,11 @@ body { font-family: 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', sans-serif; bac
     </div>
     <div class="guide-dots" id="guideDots"><span class="on"></span><span></span></div>
     <div class="guide-hint">← 横にスライドで切り替え → ／ 2本指で広げる・2回タップで拡大</div>
+    <div class="guide-tools">
+      <button class="guide-add" id="guideAdd">＋ 画像を追加</button>
+      <button class="guide-del" id="guideDel">🗑 この画像を消す</button>
+    </div>
+    <input type="file" id="guideFile" accept="image/*" multiple style="display:none">
     <button class="guide-zoom-reset" id="guideZoomReset">元の大きさに戻す</button>
     <button class="guide-close" id="guideClose">画像を閉じる</button>
   </div>
@@ -893,25 +906,109 @@ document.getElementById('mainContent').addEventListener('click',function(e){
   }
 });
 
-/* ===== 献金袋の見本を開く・閉じる（横スライドで2枚） ===== */
+/* ===== 献金袋の見本を開く・閉じる（横スライドで切り替え） ===== */
 const guideView=document.getElementById('guideView');
 const guideSlider=document.getElementById('guideSlider');
-const guideDots=[...document.querySelectorAll('#guideDots span')];
+const guideDotsBox=document.getElementById('guideDots');
+const guideDelBtn=document.getElementById('guideDel');
+function guideSlides(){ return [...guideSlider.querySelectorAll('.guide-slide')]; }
+function guideIndex(){ return Math.round(guideSlider.scrollLeft/(guideSlider.clientWidth||1)); }
+// 下の点（枚数ぶん）と、「この画像を消す」ボタン（自分で足した画像のときだけ出す）
+function updateGuideDots(){
+  const n=guideSlides().length, i=Math.min(guideIndex(), n-1);
+  if(guideDotsBox.children.length!==n) guideDotsBox.innerHTML='<span></span>'.repeat(n);
+  [...guideDotsBox.children].forEach((d,k)=>d.classList.toggle('on',k===i));
+  const s=guideSlides()[i];
+  guideDelBtn.classList.toggle('show', !!(s && s.dataset.mihonId));
+}
 function openGuide(){
   guideView.classList.add('show');
   resetZoom(false);
   guideSlider.scrollLeft=0;
-  guideSlider.querySelectorAll('.guide-slide').forEach(s=>s.scrollTop=0);
-  guideDots.forEach((d,i)=>d.classList.toggle('on',i===0));
+  guideSlides().forEach(s=>s.scrollTop=0);
+  updateGuideDots();
   playSanpaiSound();
 }
 function closeGuide(){ resetZoom(false); guideView.classList.remove('show'); playMonthSound(currentMonth); }
 document.getElementById('guideClose').addEventListener('click',closeGuide);
 // 今何枚目かを下の点で知らせる
-guideSlider.addEventListener('scroll',()=>{
-  const i=Math.round(guideSlider.scrollLeft/guideSlider.clientWidth);
-  guideDots.forEach((d,k)=>d.classList.toggle('on',k===i));
-},{passive:true});
+guideSlider.addEventListener('scroll',updateGuideDots,{passive:true});
+
+/* ===== 自分で足した見本の画像（スマホ内の IndexedDB に保存。バックアップにも入る） ===== */
+const MIHON_DB='sanpai_mihon', MIHON_STORE='imgs';
+function mihonDb(){
+  return new Promise((ok,ng)=>{
+    const r=indexedDB.open(MIHON_DB,1);
+    r.onupgradeneeded=()=>r.result.createObjectStore(MIHON_STORE,{keyPath:'id'});
+    r.onsuccess=()=>ok(r.result); r.onerror=()=>ng(r.error);
+  });
+}
+async function mihonTx(mode, fn){
+  const db=await mihonDb();
+  return new Promise((ok,ng)=>{
+    const tx=db.transaction(MIHON_STORE,mode), st=tx.objectStore(MIHON_STORE);
+    let out; const r=fn(st); if(r) r.onsuccess=()=>{ out=r.result; };
+    tx.oncomplete=()=>{ db.close(); ok(out); }; tx.onerror=()=>{ db.close(); ng(tx.error); };
+  });
+}
+async function loadMihon(){
+  try{ const list=await mihonTx('readonly',st=>st.getAll()); return (list||[]).sort((a,b)=>a.id-b.id); }
+  catch(e){ return []; }
+}
+function addMihonSlide(m){
+  const s=document.createElement('div');
+  s.className='guide-slide'; s.dataset.mihonId=m.id;
+  const img=document.createElement('img'); img.src=m.data; img.alt=m.name||'追加した画像';
+  const mark=document.createElement('span'); mark.className='added-mark'; mark.textContent='追加した画像';
+  s.append(img,mark); guideSlider.appendChild(s); attachZoom(img);
+}
+async function showMihon(){
+  guideSlider.querySelectorAll('.guide-slide[data-mihon-id]').forEach(s=>s.remove());
+  (await loadMihon()).forEach(addMihonSlide);
+  updateGuideDots();
+}
+// 画像を小さくして（長い辺 2000px まで）JPEG にする
+function shrinkImage(file){
+  return new Promise((ok,ng)=>{
+    const url=URL.createObjectURL(file), img=new Image();
+    img.onload=()=>{
+      const MAX=2000, r=Math.min(1, MAX/Math.max(img.naturalWidth,img.naturalHeight));
+      const c=document.createElement('canvas');
+      c.width=Math.round(img.naturalWidth*r); c.height=Math.round(img.naturalHeight*r);
+      const g=c.getContext('2d'); g.fillStyle='#fff'; g.fillRect(0,0,c.width,c.height);
+      g.drawImage(img,0,0,c.width,c.height); URL.revokeObjectURL(url);
+      ok(c.toDataURL('image/jpeg',0.85));
+    };
+    img.onerror=()=>{ URL.revokeObjectURL(url); ng(new Error('bad image')); };
+    img.src=url;
+  });
+}
+document.getElementById('guideAdd').addEventListener('click',()=>document.getElementById('guideFile').click());
+document.getElementById('guideFile').addEventListener('change',async function(){
+  const files=[...(this.files||[])]; this.value='';
+  if(!files.length) return;
+  let added=0, id=Date.now();
+  for(const f of files){
+    try{
+      const data=await shrinkImage(f), m={id:id++, data, name:f.name.replace(/\.[^.]+$/,'')};
+      await mihonTx('readwrite',st=>st.put(m)); addMihonSlide(m); added++;
+    }catch(e){}
+  }
+  if(!added){ toast('画像を追加できませんでした'); return; }
+  resetZoom(false); updateGuideDots();
+  // 足した画像（いちばん後ろ）を見せる
+  requestAnimationFrame(()=>{ guideSlider.scrollLeft=guideSlider.scrollWidth; updateGuideDots(); });
+  toast(added+'枚の画像を追加しました');
+});
+guideDelBtn.addEventListener('click',async()=>{
+  const s=guideSlides()[guideIndex()];
+  if(!s || !s.dataset.mihonId) return;
+  if(!confirm('この画像を消しますか？')) return;
+  try{ await mihonTx('readwrite',st=>st.delete(Number(s.dataset.mihonId))); }
+  catch(e){ toast('消せませんでした'); return; }
+  resetZoom(false); s.remove(); updateGuideDots();
+  toast('画像を消しました');
+});
 
 /* ===== 見本の画像の拡大（2本指で広げる・2回タップ・ドラッグで移動） ===== */
 const zoom={s:1, x:0, y:0, img:null};
@@ -946,7 +1043,7 @@ function zoomAt(img, s, cx, cy, animate){
 ['gesturestart','gesturechange'].forEach(t=>guideView.addEventListener(t,e=>e.preventDefault()));
 
 let pinch=null, pan=null, lastTap={t:0,x:0,y:0};
-guideSlider.querySelectorAll('.guide-slide img').forEach(img=>{
+function attachZoom(img){
   img.draggable=false;
   img.addEventListener('touchstart',e=>{
     if(e.touches.length===2){
@@ -989,8 +1086,10 @@ guideSlider.querySelectorAll('.guide-slide img').forEach(img=>{
   img.addEventListener('dblclick',e=>{
     if(zoom.s>1.001) resetZoom(true); else zoomAt(img, 2.5, e.clientX, e.clientY, true);
   });
-});
+}
+guideSlider.querySelectorAll('.guide-slide img').forEach(attachZoom);
 document.getElementById('guideZoomReset').addEventListener('click',()=>resetZoom(true));
+showMihon();
 
 /* ===== 支払い済みのチェック（年と月ごとにスマホ内に保存） ===== */
 const CHECK_KEY='sanpai_checks';
@@ -1052,6 +1151,7 @@ function cleanFileName(s){
 }
 async function doBackup(name){
   const data=collectData();
+  data.mihon=await loadMihon();   // 自分で足した見本の画像
   name=name||cleanFileName('');
   const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
   const file=new File([blob],name,{type:'application/json'});
@@ -1071,7 +1171,7 @@ document.getElementById('restoreFile').addEventListener('change',function(){
   const f=this.files && this.files[0]; this.value='';
   if(!f) return;
   const reader=new FileReader();
-  reader.onload=()=>{
+  reader.onload=async()=>{
     let data;
     try{ data=JSON.parse(reader.result); }catch(e){ toast('読み込めないファイルです'); return; }
     if(!data || data.app!=='sanpai-kensetsu' || typeof data.years!=='object'){ toast('このアプリのバックアップではありません'); return; }
@@ -1085,6 +1185,16 @@ document.getElementById('restoreFile').addEventListener('change',function(){
       // 支払い一覧（古いバックアップには無いので、その時は今の一覧を残す）
       if(Array.isArray(data.items)) localStorage.setItem(ITEMS_KEY, JSON.stringify(data.items));
     }catch(e){ toast('復元できませんでした'); return; }
+    // 自分で足した見本の画像（古いバックアップには無いので、その時は今の画像を残す）
+    if(Array.isArray(data.mihon)){
+      try{
+        await mihonTx('readwrite',st=>{ st.clear(); });
+        for(const m of data.mihon){
+          if(m && typeof m.data==='string' && m.data.startsWith('data:image/')) await mihonTx('readwrite',st=>st.put({id:Number(m.id)||Date.now(), data:m.data, name:String(m.name||'')}));
+        }
+      }catch(e){}
+      await showMihon();
+    }
     overrides=loadOverrides(currentYear); editingIndex=-1;
     items=loadItems(); itemEditing=null;
     render(currentMonth,true); playSanpaiSound();
